@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>G2X-RCE 后桥总成 · 3D 交互展示</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: rgba(15, 23, 42, 0.86);
+      --border: rgba(148, 163, 184, 0.25);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --btn-bg: rgba(30, 41, 59, 0.9);
+      --btn-active: #0ea5e9;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 40%, #1e293b 0%, #0b1120 75%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+    /* 顶部标题栏 */
+    header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 10;
+      padding: calc(12px + env(safe-area-inset-top)) 14px 8px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .info-card {
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 12px;
+      max-width: 72%;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+    }
+    .info-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      color: var(--text);
+    }
+    .info-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.35;
+    }
+    .badge {
+      pointer-events: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      backdrop-filter: blur(10px);
+    }
+    /* JS 被禁用时的友好提示（正常浏览器打开后会自动隐藏） */
+    #qlNotice {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 20;
+      width: 82%;
+      max-width: 340px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 14px;
+      padding: 16px 18px;
+      text-align: center;
+      line-height: 1.6;
+      font-size: 13px;
+      color: #e2e8f0;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    #qlNotice strong { color: #38bdf8; }
+    /* 3D 画布 */
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+    /* 底部操作区 */
+    footer {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      z-index: 10;
+      padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+      background: linear-gradient(to top, rgba(11,17,32,0.96) 0%, rgba(11,17,32,0.8) 70%, transparent 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .chips {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .chip.active {
+      border-color: var(--accent);
+      background: rgba(14, 165, 233, 0.25);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 12px;
+      backdrop-filter: blur(10px);
+    }
+    .slider-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .slider-label {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      min-width: 60px;
+    }
+    .slider-val {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      width: 34px;
+      text-align: right;
+      color: var(--text);
+    }
+    .btns {
+      display: flex;
+      gap: 6px;
+      justify-content: space-between;
+    }
+    .btn {
+      flex: 1;
+      padding: 7px 6px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      transition: transform 0.08s, background 0.15s;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary {
+      background: var(--btn-active);
+      border-color: var(--btn-active);
+      color: #fff;
+      font-weight: 600;
+    }
+    .btn.on {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .hint {
+      text-align: center;
+      font-size: 11px;
+      color: rgba(148, 163, 184, 0.72);
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="info-card">
+        <div id="partTitle" class="info-title">G2X-RCE 后桥总成</div>
+        <div id="partDesc" class="info-desc">单指拖拽旋转 · 双指/滚轮缩放 · 点击零件查看详情</div>
+      </div>
+      <button id="colorBtn" class="badge">CAD配色</button>
+    </header>
+
+    <div id="qlNotice">
+      <div style="font-size:15px;font-weight:700;margin-bottom:6px;">请在浏览器中打开以启用 3D 交互</div>
+      微信内置文件预览会禁用脚本，无法显示 3D 模型。<br/>
+      请点击右上角 <strong>•••</strong> → <strong>用其他应用打开</strong>（如 <strong>Safari / Chrome</strong>）即可旋转、缩放和拆解模型。
+    </div>
+
+    <canvas id="canvas3d"></canvas>
+
+    <footer>
+      <div class="chips" id="partChips"></div>
+      <div class="controls">
+        <div class="slider-wrap">
+          <span class="slider-label">拆分</span>
+          <input id="explodeSlider" type="range" min="0" max="100" value="0" />
+          <span id="explodeVal" class="slider-val">0%</span>
+        </div>
+        <button id="explodeBtn" class="btn btn-primary" style="flex:0 0 auto;padding:7px 12px;">一键拆分</button>
+      </div>
+      <div class="btns">
+        <button class="btn" id="viewFront">正前</button>
+        <button class="btn" id="viewTop">俯视</button>
+        <button class="btn" id="viewSide">侧视</button>
+        <button class="btn" id="autoBtn">自动旋转</button>
+        <button class="btn" id="resetBtn">重置</button>
+      </div>
+      <div class="hint">可离线打开 · 尺寸为参考预估值（仅供展示与沟通）</div>
+    </footer>
+  </div>
+
+  <script>
+    const qlNotice = document.getElementById('qlNotice');
+    if (qlNotice) qlNotice.style.display = 'none';
+    const canvas = document.getElementById('canvas3d');
+    const ctx = canvas.getContext('2d');
+    const explodeSlider = document.getElementById('explodeSlider');
+    const explodeVal = document.getElementById('explodeVal');
+    const explodeBtn = document.getElementById('explodeBtn');
+    const colorBtn = document.getElementById('colorBtn');
+    const autoBtn = document.getElementById('autoBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const partTitle = document.getElementById('partTitle');
+    const partDesc = document.getElementById('partDesc');
+    const partChips = document.getElementById('partChips');
+
+    const PART_GROUPS = {
+      subframe: {
+        name: '后副车架',
+        desc: '液压成型框架 · 预估 ~1320×820mm · 四角橡胶衬套 + 前差速器双耳支架',
+        realColor: [64, 72, 82],
+        cadColor: [24, 175, 208]
+      },
+      diff: {
+        name: '中央差速器',
+        desc: '带散热筋铸铝壳体 · 预估 ~390×310mm · 前端花键输入轴接传动轴',
+        realColor: [188, 194, 202],
+        cadColor: [42, 118, 210]
+      },
+      shafts: {
+        name: '左右半轴',
+        desc: '含内外波纹防尘套 · 预估 ~590mm/侧 · 连接差速器输出端与轮毂',
+        realColor: [78, 86, 98],
+        cadColor: [215, 76, 112]
+      },
+      lowerArms: {
+        name: '下控制臂',
+        desc: '宽幅冲压摆臂 · 预估 ~440mm · 集成弹簧/减震器安装托盘',
+        realColor: [56, 62, 72],
+        cadColor: [52, 102, 195]
+      },
+      upperLinks: {
+        name: '多连杆组',
+        desc: '弯曲拱形上摆臂 + 前斜拉杆 + 后束角调节杆，精确控制车轮定位',
+        realColor: [84, 92, 104],
+        cadColor: [68, 182, 116]
+      },
+      knuckles: {
+        name: '转向节(羊角)',
+        desc: '铸铝轮毂轴承座 · 连接上下多连杆、半轴与制动卡钳支架',
+        realColor: [176, 184, 194],
+        cadColor: [214, 108, 62]
+      },
+      brakes: {
+        name: '制动盘/卡钳',
+        desc: '通风制动盘 · 预估盘径 ~325mm · 制动卡钳位于制动盘前下方',
+        realColor: [204, 210, 218],
+        cadColor: [195, 202, 212]
+      }
+    };
+
+    let colorMode = 'real';
+    let yaw = 0.10, pitch = 0.54, zoom = 1.0;
+    let targetYaw = yaw, targetPitch = pitch;
+    let explode = 0, targetExplode = 0;
+    let explodeAnim = null, camAnim = null, autoTimer = null;
+    let autoRotate = false;
+    let selectedPart = null;
+    let lastTris = [];
+
+    function renderChips() {
+      partChips.innerHTML = '';
+      Object.entries(PART_GROUPS).forEach(([id, info]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chip' + (selectedPart === id ? ' active' : '');
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        const c = colorMode === 'real' ? info.realColor : info.cadColor;
+        dot.style.backgroundColor = `rgb(${c.join(',')})`;
+        btn.appendChild(dot);
+        btn.appendChild(document.createTextNode(info.name));
+        btn.addEventListener('click', () => {
+          selectedPart = selectedPart === id ? null : id;
+          updateHUD();
+          renderChips();
+          draw();
+        });
+        partChips.appendChild(btn);
+      });
+    }
+
+    function updateHUD() {
+      if (selectedPart && PART_GROUPS[selectedPart]) {
+        partTitle.textContent = PART_GROUPS[selectedPart].name;
+        partDesc.textContent = PART_GROUPS[selectedPart].desc;
+      } else {
+        partTitle.textContent = 'G2X-RCE 后桥总成';
+        partDesc.textContent = '单指拖拽旋转 · 双指/滚轮缩放 · 点击零件查看详情';
+      }
+    }
+
+    // --- 向量与几何构建 ---
+    const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+    const add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+    const scale = (v, s) => [v[0]*s, v[1]*s, v[2]*s];
+    const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+    const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+    const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+    function getBasis(dir) {
+      const d = norm(dir);
+      const up = Math.abs(d[1]) < 0.92 ? [0, 1, 0] : [1, 0, 0];
+      const u = norm(cross(up, d));
+      return { d, u, v: norm(cross(d, u)) };
+    }
+
+    function createSweptBeam(pts, widths, heights, part, offset, colorOverride = null) {
+      const rings = pts.map((p, k) => {
+        const dir = k === 0 ? sub(pts[1], p) : k === pts.length - 1 ? sub(p, pts[k-1]) : sub(pts[k+1], pts[k-1]);
+        const { u, v } = getBasis(dir);
+        const hw = widths[k] * 0.5, hh = heights[k] * 0.5, c = 0.72;
+        const prof = [[-hw,-hh*c],[-hw*c,-hh],[hw*c,-hh],[hw,-hh*c],[hw,hh*c],[hw*c,hh],[-hw*c,hh],[-hw,hh*c]];
+        return prof.map(([pu, pv]) => add(p, add(scale(u, pu), scale(v, pv))));
+      });
+      const tris = [];
+      for (let k = 0; k < rings.length - 1; k++) {
+        const r0 = rings[k], r1 = rings[k+1];
+        for (let i = 0; i < 8; i++) {
+          const j = (i + 1) % 8;
+          tris.push({ v: [r0[i], r0[j], r1[j]], part, offset, colorOverride });
+          tris.push({ v: [r0[i], r1[j], r1[i]], part, offset, colorOverride });
+        }
+      }
+      const s = rings[0], e = rings[rings.length - 1];
+      for (let i = 1; i < 7; i++) {
+        tris.push({ v: [s[0], s[i+1], s[i]], part, offset, colorOverride });
+        tris.push({ v: [e[0], e[i], e[i+1]], part, offset, colorOverride });
+      }
+      return tris;
+    }
+    const createBoxBeam = (p0, p1, w, h, part, offset, c=null) => createSweptBeam([p0, p1], [w, w], [h, h], part, offset, c);
+
+    function createCyl(p0, p1, r0, r1, segs, part, offset, rIn = 0, colorOverride = null) {
+      const { u, v } = getBasis(sub(p1, p0));
+      const tris = [];
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const d0 = add(scale(u, Math.cos(a0)), scale(v, Math.sin(a0)));
+        const d1 = add(scale(u, Math.cos(a1)), scale(v, Math.sin(a1)));
+        const o00 = add(p0, scale(d0, r0)), o10 = add(p0, scale(d1, r0));
+        const o11 = add(p1, scale(d1, r1)), o01 = add(p1, scale(d0, r1));
+        tris.push({ v: [o00, o10, o11], part, offset, colorOverride });
+        tris.push({ v: [o00, o11, o01], part, offset, colorOverride });
+        if (rIn > 0.001) {
+          const i00 = add(p0, scale(d0, rIn)), i10 = add(p0, scale(d1, rIn));
+          const i11 = add(p1, scale(d1, rIn)), i01 = add(p1, scale(d0, rIn));
+          tris.push({ v: [i00, i11, i10], part, offset, colorOverride });
+          tris.push({ v: [i00, i01, i11], part, offset, colorOverride });
+          tris.push({ v: [i01, o01, o11], part, offset, colorOverride });
+          tris.push({ v: [i01, o11, i11], part, offset, colorOverride });
+          tris.push({ v: [i00, o10, o00], part, offset, colorOverride });
+          tris.push({ v: [i00, i10, o10], part, offset, colorOverride });
+        } else {
+          tris.push({ v: [p1, o01, o11], part, offset, colorOverride });
+          tris.push({ v: [p0, o10, o00], part, offset, colorOverride });
+        }
+      }
+      return tris;
+    }
+
+    const ALL_TRIS = [];
+    const addT = (arr) => arr.forEach(t => ALL_TRIS.push(t));
+
+    // 后副车架
+    const subOff = [0, -0.45, 0];
+    [-1, 1].forEach(s => {
+      addT(createSweptBeam(
+        [[s*1.48,0.02,1.28],[s*1.24,0.08,0.72],[s*1.06,0.05,0.08],[s*1.18,0.06,-0.62],[s*1.42,0.08,-1.26]],
+        [0.34,0.38,0.32,0.36,0.32], [0.18,0.22,0.20,0.22,0.18], 'subframe', subOff
+      ));
+      addT(createCyl([s*1.50,-0.10,1.30],[s*1.50,0.16,1.30],0.22,0.22,16,'subframe',subOff,0.13));
+      addT(createCyl([s*1.50,-0.12,1.30],[s*1.50,0.18,1.30],0.12,0.12,14,'subframe',subOff,0.06,[185,192,200]));
+      addT(createCyl([s*1.42,-0.04,-1.28],[s*1.42,0.22,-1.28],0.21,0.21,16,'subframe',subOff,0.12));
+      addT(createCyl([s*1.42,-0.06,-1.28],[s*1.42,0.24,-1.28],0.11,0.11,14,'subframe',subOff,0.05,[185,192,200]));
+      addT(createBoxBeam([s*0.32,0.05,0.64],[s*0.32,-0.18,0.88],0.09,0.22,'subframe',subOff));
+      addT(createCyl([s*0.32,-0.18,0.82],[s*0.32,-0.18,0.96],0.08,0.08,12,'subframe',subOff,0,[175,182,190]));
+      addT(createCyl([s*1.24,-0.12,1.02],[s*1.38,-0.16,1.16],0.09,0.09,10,'subframe',subOff,0,[150,158,168]));
+    });
+    addT(createSweptBeam([[-1.18,0.07,0.64],[-0.55,0.10,0.56],[0,0.11,0.52],[0.55,0.10,0.56],[1.18,0.07,0.64]],[0.28,0.26,0.26,0.26,0.28],[0.20,0.18,0.18,0.18,0.20],'subframe',subOff));
+    addT(createSweptBeam([[-1.18,0.07,-0.64],[-0.55,0.05,-0.78],[0,0.04,-0.82],[0.55,0.05,-0.78],[1.18,0.07,-0.64]],[0.24,0.22,0.22,0.22,0.24],[0.26,0.28,0.28,0.28,0.26],'subframe',subOff));
+
+    // 中央差速器
+    const diffOff = [0, 0.48, 1.35];
+    addT(createCyl([0,0.02,-0.46],[0,0.02,0.28],0.36,0.34,16,'diff',diffOff));
+    [-0.32,-0.16,0,0.16].forEach(z => addT(createCyl([0,0.02,z-0.025],[0,0.02,z+0.025],0.39,0.39,16,'diff',diffOff)));
+    addT(createCyl([0,-0.02,0.28],[0,-0.14,0.88],0.26,0.14,14,'diff',diffOff));
+    addT(createCyl([0,-0.14,0.88],[0,-0.17,1.02],0.17,0.17,14,'diff',diffOff));
+    addT(createCyl([0,-0.17,1.02],[0,-0.18,1.15],0.055,0.055,10,'diff',diffOff,0,[130,118,105]));
+    addT(createCyl([0.32,0.12,-0.34],[0.32,0.12,-0.56],0.13,0.13,12,'diff',diffOff));
+    addT(createCyl([-0.50,0,-0.04],[0.50,0,-0.04],0.15,0.15,14,'diff',diffOff));
+
+    // 左右半轴、下摆臂、多连杆、转向节、制动总成
+    [-1, 1].forEach(s => {
+      const sOff = [s*0.92,0.16,0];
+      addT(createCyl([s*0.50,0,-0.04],[s*0.72,0.01,-0.04],0.14,0.10,12,'shafts',sOff,0,[42,46,52]));
+      addT(createCyl([s*0.72,0.01,-0.04],[s*0.92,0.02,-0.04],0.10,0.06,12,'shafts',sOff,0,[42,46,52]));
+      addT(createCyl([s*0.92,0.02,-0.04],[s*2.18,0.04,-0.04],0.052,0.052,10,'shafts',sOff));
+      addT(createCyl([s*2.18,0.04,-0.04],[s*2.48,0.04,-0.04],0.065,0.135,12,'shafts',sOff,0,[42,46,52]));
+
+      const lOff = [s*0.85,-0.78,0];
+      addT(createSweptBeam([[s*1.12,-0.14,-0.25],[s*1.85,-0.22,-0.18],[s*2.48,-0.26,-0.06]],[0.24,0.28,0.16],[0.10,0.10,0.09],'lowerArms',lOff));
+      addT(createCyl([s*1.86,-0.22,-0.18],[s*1.86,-0.12,-0.18],0.16,0.16,12,'lowerArms',lOff));
+
+      const uOff = [s*0.85,0.72,0];
+      addT(createSweptBeam([[s*1.24,0.20,-0.54],[s*1.72,0.34,-0.46],[s*2.18,0.34,-0.26],[s*2.48,0.28,-0.10]],[0.13,0.12,0.11,0.10],[0.08,0.09,0.08,0.08],'upperLinks',uOff));
+      addT(createCyl([s*1.24,0.20,-0.62],[s*1.24,0.20,-0.46],0.09,0.09,10,'upperLinks',uOff,0,[175,182,190]));
+      addT(createSweptBeam([[s*1.24,-0.04,0.68],[s*1.86,-0.06,0.42],[s*2.46,-0.08,0.12]],[0.12,0.10,0.11],[0.08,0.08,0.09],'upperLinks',uOff));
+      addT(createCyl([s*1.24,-0.04,0.60],[s*1.24,-0.04,0.76],0.085,0.085,10,'upperLinks',uOff,0,[175,182,190]));
+      addT(createCyl([s*1.22,-0.02,-0.82],[s*2.48,0.02,-0.28],0.045,0.045,10,'upperLinks',uOff));
+
+      const kOff = [s*1.42,0,0];
+      addT(createCyl([s*2.44,0.04,-0.04],[s*2.68,0.04,-0.04],0.24,0.24,16,'knuckles',kOff,0.09));
+      addT(createBoxBeam([s*2.54,-0.28,-0.06],[s*2.54,0.34,-0.08],0.18,0.18,'knuckles',kOff));
+      addT(createBoxBeam([s*2.54,0.02,0.04],[s*2.54,-0.10,0.38],0.16,0.24,'knuckles',kOff));
+
+      const bOff = [s*2.02,0,0];
+      const cOff = [s*2.34,-0.12,0.42];
+      addT(createCyl([s*2.70,0.04,-0.04],[s*2.79,0.04,-0.04],0.64,0.64,28,'brakes',bOff,0.22));
+      addT(createCyl([s*2.79,0.04,-0.04],[s*2.90,0.04,-0.04],0.24,0.22,18,'brakes',bOff,0.08,[160,168,178]));
+      addT(createSweptBeam([[s*2.74,0.14,0.42],[s*2.74,-0.06,0.56],[s*2.74,-0.28,0.44]],[0.24,0.28,0.24],[0.22,0.24,0.20],'brakes',cOff,[186,194,204]));
+    });
+
+    function transform(p, off) {
+      const x = p[0] + off[0] * explode;
+      const y = p[1] + off[1] * explode;
+      const z = p[2] + off[2] * explode;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const x1 = x * cy - z * sy;
+      const z1 = x * sy + z * cy;
+      return [x1, y * cp - z1 * sp, y * sp + z1 * cp];
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function draw() {
+      const W = window.innerWidth, H = window.innerHeight;
+      ctx.clearRect(0, 0, W, H);
+      const camDist = 11.4;
+      const fov = Math.min(W * 1.15, H * 0.92);
+      const cx = W * 0.5, cy = H * 0.44;
+      const project = (pt) => {
+        const dz = Math.max(0.5, camDist - pt[2]);
+        const s = (fov * zoom) / dz;
+        return [cx + pt[0] * s, cy - pt[1] * s, pt[2]];
+      };
+
+      if (explode > 0.03) {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+        const lEnd = project(transform([-3.0 - 2.1 * explode, 0.04, -0.04], [0,0,0]));
+        const rEnd = project(transform([ 3.0 + 2.1 * explode, 0.04, -0.04], [0,0,0]));
+        ctx.beginPath(); ctx.moveTo(lEnd[0], lEnd[1]); ctx.lineTo(rEnd[0], rEnd[1]); ctx.stroke();
+        const fEnd = project(transform([0, 0.48 * explode, 1.35 * explode + 1.2], [0,0,0]));
+        const bEnd = project(transform([0, -0.45 * explode, -0.9], [0,0,0]));
+        ctx.beginPath(); ctx.moveTo(fEnd[0], fEnd[1]); ctx.lineTo(bEnd[0], bEnd[1]); ctx.stroke();
+        ctx.restore();
+      }
+
+      const l1 = norm([0.45, 0.88, 0.55]);
+      const l2 = norm([-0.6, -0.2, 0.45]);
+      const tris = [];
+
+      for (let i = 0; i < ALL_TRIS.length; i++) {
+        const t = ALL_TRIS[i];
+        const p0 = transform(t.v[0], t.offset);
+        const p1 = transform(t.v[1], t.offset);
+        const p2 = transform(t.v[2], t.offset);
+        const n = norm(cross(sub(p1, p0), sub(p2, p0)));
+        const ctr = [(p0[0]+p1[0]+p2[0])/3, (p0[1]+p1[1]+p2[1])/3, (p0[2]+p1[2]+p2[2])/3];
+        const vDir = norm([-ctr[0], -ctr[1], camDist - ctr[2]]);
+        if (dot(n, vDir) <= 0.01) continue;
+
+        const g = PART_GROUPS[t.part];
+        const base = (colorMode === 'real' && t.colorOverride) ? t.colorOverride : (colorMode === 'real' ? g.realColor : g.cadColor);
+        const isHi = selectedPart === t.part;
+        const isDim = selectedPart && !isHi;
+
+        const d1 = Math.max(0, dot(n, l1));
+        const d2 = Math.max(0, dot(n, l2)) * 0.25;
+        const hv = norm([l1[0]+vDir[0], l1[1]+vDir[1], l1[2]+vDir[2]]);
+        const spec = Math.pow(Math.max(0, dot(n, hv)), 26) * 0.45;
+        let it = 0.30 + d1 * 0.65 + d2;
+        if (isHi) it *= 1.25;
+        if (isDim) it *= 0.38;
+
+        const r = Math.min(255, Math.round(base[0] * it + spec * 255));
+        const gg = Math.min(255, Math.round(base[1] * it + spec * 255));
+        const b = Math.min(255, Math.round(base[2] * it + spec * 255));
+        tris.push({ pts: [project(p0), project(p1), project(p2)], depth: ctr[2], color: `rgb(${r},${gg},${b})`, part: t.part, hi: isHi });
+      }
+      tris.sort((a, b) => a.depth - b.depth);
+      lastTris = tris;
+
+      for (let i = 0; i < tris.length; i++) {
+        const tri = tris[i];
+        const [s0, s1, s2] = tri.pts;
+        ctx.beginPath();
+        ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.lineTo(s2[0], s2[1]);
+        ctx.closePath();
+        ctx.fillStyle = tri.color; ctx.fill();
+        ctx.strokeStyle = tri.hi ? '#38bdf8' : tri.color;
+        ctx.lineWidth = tri.hi ? 0.85 : 0.5;
+        ctx.stroke();
+      }
+    }
+
+    function animateExplode() {
+      const diff = targetExplode - explode;
+      if (Math.abs(diff) < 0.003) {
+        explode = targetExplode;
+        explodeSlider.value = Math.round(explode * 100);
+        explodeVal.textContent = `${explodeSlider.value}%`;
+        draw(); explodeAnim = null; return;
+      }
+      explode += diff * 0.14;
+      explodeSlider.value = Math.round(explode * 100);
+      explodeVal.textContent = `${explodeSlider.value}%`;
+      draw(); explodeAnim = requestAnimationFrame(animateExplode);
+    }
+
+    function animateCam(y, p) {
+      targetYaw = y; targetPitch = p;
+      if (camAnim) cancelAnimationFrame(camAnim);
+      const step = () => {
+        const dy = targetYaw - yaw, dp = targetPitch - pitch;
+        if (Math.abs(dy) < 0.004 && Math.abs(dp) < 0.004) {
+          yaw = targetYaw; pitch = targetPitch; draw(); camAnim = null; return;
+        }
+        yaw += dy * 0.16; pitch += dp * 0.16; draw();
+        camAnim = requestAnimationFrame(step);
+      };
+      step();
+    }
+
+    explodeSlider.addEventListener('input', () => {
+      if (explodeAnim) { cancelAnimationFrame(explodeAnim); explodeAnim = null; }
+      explode = Number(explodeSlider.value) / 100;
+      targetExplode = explode;
+      explodeVal.textContent = `${explodeSlider.value}%`;
+      explodeBtn.textContent = explode > 0.5 ? '一键装配' : '一键拆分';
+      draw();
+    });
+    explodeBtn.addEventListener('click', () => {
+      targetExplode = explode > 0.5 ? 0 : 1;
+      explodeBtn.textContent = targetExplode > 0.5 ? '一键装配' : '一键拆分';
+      if (!explodeAnim) explodeAnim = requestAnimationFrame(animateExplode);
+    });
+    colorBtn.addEventListener('click', () => {
+      colorMode = colorMode === 'real' ? 'cad' : 'real';
+      colorBtn.textContent = colorMode === 'real' ? 'CAD配色' : '实物配色';
+      renderChips(); draw();
+    });
+    document.getElementById('viewFront').addEventListener('click', () => animateCam(0, 0.15));
+    document.getElementById('viewTop').addEventListener('click', () => animateCam(0, 1.38));
+    document.getElementById('viewSide').addEventListener('click', () => animateCam(Math.PI / 2, 0.18));
+    autoBtn.addEventListener('click', () => {
+      autoRotate = !autoRotate;
+      autoBtn.classList.toggle('on', autoRotate);
+      const loop = () => { if (!autoRotate) { autoTimer = null; return; } yaw += 0.01; draw(); autoTimer = requestAnimationFrame(loop); };
+      if (autoRotate && !autoTimer) loop();
+    });
+    resetBtn.addEventListener('click', () => {
+      autoRotate = false; autoBtn.classList.remove('on');
+      zoom = 1.0; selectedPart = null; updateHUD(); renderChips();
+      animateCam(0.10, 0.54);
+    });
+
+    // 拾取
+    function pointInTri(px, py, a, b, c) {
+      const d1 = (px-b[0])*(a[1]-b[1])-(a[0]-b[0])*(py-b[1]);
+      const d2 = (px-c[0])*(b[1]-c[1])-(b[0]-c[0])*(py-c[1]);
+      const d3 = (px-a[0])*(c[1]-a[1])-(c[0]-a[0])*(py-a[1]);
+      return !(((d1<0)||(d2<0)||(d3<0)) && ((d1>0)||(d2>0)||(d3>0)));
+    }
+    function pick(cx, cy) {
+      for (let i = lastTris.length - 1; i >= 0; i--) {
+        if (pointInTri(cx, cy, lastTris[i].pts[0], lastTris[i].pts[1], lastTris[i].pts[2])) return lastTris[i].part;
+      }
+      return null;
+    }
+
+    // 触控与鼠标（支持单指旋转 + 双指捏合缩放）
+    const pointers = new Map();
+    let moved = false, lastPinch = 0;
+
+    canvas.addEventListener('pointerdown', e => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) moved = false;
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        lastPinch = Math.hypot(a.x - b.x, a.y - b.y);
+      }
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!pointers.has(e.pointerId)) return;
+      const prev = pointers.get(e.pointerId);
+      const curr = { x: e.clientX, y: e.clientY };
+      pointers.set(e.pointerId, curr);
+
+      if (pointers.size === 1) {
+        const dx = curr.x - prev.x, dy = curr.y - prev.y;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+        yaw += dx * 0.011;
+        pitch = Math.max(-Math.PI/2 + 0.05, Math.min(Math.PI/2 - 0.05, pitch + dy * 0.011));
+        draw();
+      } else if (pointers.size === 2) {
+        moved = true;
+        const [a, b] = [...pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (lastPinch > 0) zoom = Math.max(0.55, Math.min(2.6, zoom * (dist / lastPinch)));
+        lastPinch = dist;
+        draw();
+      }
+    });
+    canvas.addEventListener('pointerup', e => {
+      if (pointers.size === 1 && !moved) {
+        const hit = pick(e.clientX, e.clientY);
+        selectedPart = hit === selectedPart ? null : hit;
+        updateHUD(); renderChips(); draw();
+      }
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) lastPinch = 0;
+    });
+    canvas.addEventListener('pointercancel', e => pointers.delete(e.pointerId));
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      zoom = Math.max(0.55, Math.min(2.6, zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+      draw();
+    }, { passive: false });
+
+    window.addEventListener('resize', () => { resize(); draw(); });
+    resize(); renderChips(); updateHUD(); draw();
+  </script>
+</body>
+</html>
